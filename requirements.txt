@@ -1,0 +1,6 @@
+# База для шага 1–3 (будем дополнять по мере разработки)
+python-dotenv
+fastapi
+uvicorn
+pydantic
+httpx
