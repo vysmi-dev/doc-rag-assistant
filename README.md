@@ -4,11 +4,12 @@ Telegram-бот и FastAPI-сервис, который отвечает на в
 
 ## Статус проекта
 - [x] Каркас репозитория и тестовые документы
-- [ ] Шаг 1: чтение документов, разбиение на чанки и индексация в локальной векторной БД (MVP)
-- [ ] Шаг 2: подключение LLM API и ответы со ссылкой на источник
-- [ ] Шаг 3: HTTP API на FastAPI (`/health`, `/ingest`, `/ask`)
-- [ ] Шаг 4: Telegram-бот на `aiogram 3`
-- [ ] Шаг 5: упаковка в Docker и тесты
+- [x] Шаг 1: чтение документов и разбиение на чанки по абзацам (`app/chunker.py`)
+- [x] Шаг 2 (прототип): поиск релевантных чанков (`app/retriever.py`)
+- [x] Шаг 3: HTTP API на FastAPI (`/health`, `/chunks`, `/ask`)
+- [ ] Шаг 4: подключение LLM API и векторной базы (`ChromaDB`)
+- [ ] Шаг 5: Telegram-бот на `aiogram 3`
+- [ ] Шаг 6: упаковка в Docker и тесты
 
 ## Стек (план)
 - Python 3.12+
@@ -18,9 +19,13 @@ Telegram-бот и FastAPI-сервис, который отвечает на в
 - aiogram 3 (Telegram-бот)
 - Docker / docker-compose
 
-## Быстрый старт (обновится после MVP)
+## Быстрый старт
 ```powershell
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
 pip install -r requirements.txt
+uvicorn app.main:app --reload
 ```
+
+После запуска открой в браузере:
+- `http://127.0.0.1:8000/docs` — интерактивный Swagger UI (можно сразу тестить `/health`, `/chunks` и `/ask`).

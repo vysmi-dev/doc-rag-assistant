@@ -10,7 +10,7 @@
 import re
 from pathlib import Path
 
-from chunker import build_chunks
+from app.chunker import build_chunks
 
 STOP_WORDS = {
     "что", "как", "где", "когда", "если", "или", "для", "при", "под",
