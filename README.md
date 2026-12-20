@@ -7,16 +7,18 @@ Telegram-бот и FastAPI-сервис, который отвечает на в
 - [x] Шаг 1: чтение документов и разбиение на чанки по абзацам (`app/chunker.py`)
 - [x] Шаг 2 (прототип): поиск релевантных чанков (`app/retriever.py`)
 - [x] Шаг 3: HTTP API на FastAPI (`/health`, `/chunks`, `/ask`)
-- [ ] Шаг 4: подключение LLM API и векторной базы (`ChromaDB`)
+- [x] Шаг 4 (часть 1): OpenAI-совместимый клиент LLM (`app/llm.py`, `app/config.py`) и автотесты `pytest` (`tests/test_rag.py`)
+- [ ] Шаг 4 (часть 2): живой тест с локальной Ollama (`qwen2.5:3b`) и векторная база (`ChromaDB`)
 - [ ] Шаг 5: Telegram-бот на `aiogram 3`
-- [ ] Шаг 6: упаковка в Docker и тесты
+- [ ] Шаг 6: упаковка в Docker
 
 ## Стек (план)
 - Python 3.12+
 - FastAPI + Pydantic
 - ChromaDB (векторная база знаний)
-- LLM API (OpenAI-совместимый API: DeepSeek / GigaChat / YandexGPT)
+- LLM API (OpenAI-совместимый API: Ollama / OpenRouter / DeepSeek)
 - aiogram 3 (Telegram-бот)
+- pytest (автотесты)
 - Docker / docker-compose
 
 ## Быстрый старт
@@ -25,6 +27,12 @@ python -m venv .venv
 .\.venv\Scripts\Activate.ps1
 pip install -r requirements.txt
 uvicorn app.main:app --reload
+```
+
+## Запуск автотестов
+```powershell
+pip install -r requirements-dev.txt
+pytest -v
 ```
 
 После запуска открой в браузере:

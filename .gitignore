@@ -10,6 +10,9 @@ __pycache__/
 # Локальные данные векторной БД
 chroma_db/
 
+# Кэш тестов
+.pytest_cache/
+
 # Временные файлы и IDE
 .vscode/
 .idea/
