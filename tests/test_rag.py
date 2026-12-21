@@ -1,10 +1,12 @@
 """
 Автотесты для основных модулей doc-rag-assistant:
 - chunker (нарезка по абзацам без обрывков)
-- retriever (поиск релевантных чанков и честный отказ)
-- FastAPI (/health и /ask в режимах no_match, retrieval_only и llm с моком)
+- retriever (поиск по словам и честный отказ)
+- vector_store (косинусное сходство и локальный индекс SQLite)
+- FastAPI (/health и /ask в режимах no_match, retrieval_only, llm и vector с моками)
 """
 
+from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 from fastapi.testclient import TestClient
@@ -12,6 +14,7 @@ from fastapi.testclient import TestClient
 from app.chunker import split_into_chunks
 from app.main import app
 from app.retriever import search_chunks
+from app.vector_store import SQLiteVectorStore, cosine_similarity
 
 client = TestClient(app)
 
@@ -41,6 +44,26 @@ def test_search_chunks_finds_relevant_and_rejects_unrelated():
     assert missing == []
 
 
+def test_cosine_similarity_basic_cases():
+    assert round(cosine_similarity([1.0, 0.0], [1.0, 0.0]), 5) == 1.0
+    assert round(cosine_similarity([1.0, 0.0], [0.0, 1.0]), 5) == 0.0
+    assert cosine_similarity([0.0, 0.0], [1.0, 0.0]) == 0.0
+
+
+def test_sqlite_vector_store_replaces_and_filters_by_threshold(tmp_path: Path):
+    store = SQLiteVectorStore(tmp_path / "vectors.db")
+    chunks = [
+        {"id": "net::1", "source": "net.md", "chunk_index": 1, "text": "DNS"},
+        {"id": "faq::1", "source": "faq.md", "chunk_index": 1, "text": "Bug report"},
+    ]
+    store.replace_all(chunks, [[1.0, 0.0], [0.0, 1.0]], model="test-embed")
+    assert store.count(model="test-embed") == 2
+
+    hits = store.search([0.9, 0.1], model="test-embed", top_k=2, min_score=0.5)
+    assert len(hits) == 1
+    assert hits[0][1]["id"] == "net::1"
+
+
 def test_health_endpoint():
     response = client.get("/health")
     assert response.status_code == 200
@@ -49,23 +72,27 @@ def test_health_endpoint():
     assert data["chunks_loaded"] >= 1
 
 
-def test_ask_no_match_does_not_call_llm():
-    response = client.get("/ask", params={"q": "сколько стоит тариф pro"})
+def test_ask_no_match_in_keyword_mode():
+    env_keyword = {"LLM_BASE_URL": "", "LLM_API_KEY": "", "LLM_MODEL": "", "EMBEDDING_MODEL": ""}
+    with patch.dict("os.environ", env_keyword, clear=False):
+        response = client.get("/ask", params={"q": "сколько стоит тариф pro"})
     assert response.status_code == 200
     data = response.json()
     assert data["found"] is False
     assert data["mode"] == "no_match"
+    assert data["search_mode"] == "keyword"
     assert data["sources"] == []
 
 
 def test_ask_retrieval_only_when_llm_unconfigured():
-    env_empty = {"LLM_BASE_URL": "", "LLM_API_KEY": "", "LLM_MODEL": ""}
+    env_empty = {"LLM_BASE_URL": "", "LLM_API_KEY": "", "LLM_MODEL": "", "EMBEDDING_MODEL": ""}
     with patch.dict("os.environ", env_empty, clear=False):
         response = client.get("/ask", params={"q": "как оформить баг-репорт"})
     assert response.status_code == 200
     data = response.json()
     assert data["found"] is True
     assert data["mode"] == "retrieval_only"
+    assert data["search_mode"] == "keyword"
     assert data["sources"][0]["id"] == "support_faq.md::chunk-2"
 
 
@@ -86,6 +113,7 @@ def test_ask_llm_mode_with_mocked_provider():
         "LLM_BASE_URL": "http://localhost:11434/v1",
         "LLM_API_KEY": "ollama",
         "LLM_MODEL": "qwen2.5:3b",
+        "EMBEDDING_MODEL": "",
     }
     with (
         patch.dict("os.environ", env_llm, clear=False),
@@ -97,6 +125,34 @@ def test_ask_llm_mode_with_mocked_provider():
     data = response.json()
     assert data["found"] is True
     assert data["mode"] == "llm"
+    assert data["search_mode"] == "keyword"
     assert "support_faq.md" in data["answer"]
     assert mock_post.call_args.args[0] == "http://localhost:11434/v1/chat/completions"
     assert mock_post.call_args.kwargs["json"]["temperature"] == 0.1
+
+
+def test_ask_vector_mode_uses_embeddings_and_returns_semantic_match(tmp_path: Path):
+    test_store = SQLiteVectorStore(tmp_path / "vec.db")
+    env_vec = {
+        "LLM_BASE_URL": "http://localhost:11434/v1",
+        "LLM_API_KEY": "ollama",
+        "LLM_MODEL": "",
+        "EMBEDDING_MODEL": "test-embed",
+        "MIN_SIMILARITY_SCORE": "0.5",
+    }
+
+    def fake_embeddings(texts, settings):
+        return [[1.0, 0.0] if "DNS" in t or "инет" in t else [0.0, 1.0] for t in texts]
+
+    with (
+        patch.dict("os.environ", env_vec, clear=False),
+        patch("app.main.VECTOR_STORE", test_store),
+        patch("app.main.get_embeddings", side_effect=fake_embeddings),
+    ):
+        response = client.get("/ask", params={"q": "инет не грузит", "top_k": 1})
+
+    assert response.status_code == 200
+    data = response.json()
+    assert data["found"] is True
+    assert data["search_mode"] == "vector"
+    assert data["sources"][0]["source"] == "network_checklist.md"

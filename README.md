@@ -9,15 +9,15 @@ Telegram-бот и FastAPI-сервис, который отвечает на в
 - [x] Шаг 3: HTTP API на FastAPI (`/health`, `/chunks`, `/ask`)
 - [x] Шаг 4 (часть 1): OpenAI-совместимый клиент LLM (`app/llm.py`, `app/config.py`) и автотесты `pytest` (`tests/test_rag.py`)
 - [x] Шаг 4 (часть 2): живой тест с локальной Ollama (`qwen2.5:3b`, 100% GPU) — ответы со ссылкой на источник за ~1с
-- [ ] Шаг 4 (часть 3): векторная база знаний (`ChromaDB`) вместо поиска по словам
+- [x] Шаг 4 (часть 3): семантический векторный поиск (`qwen3-embedding:0.6b` + `SQLiteVectorStore` + косинусное сходство + `POST /reindex`)
 - [ ] Шаг 5: Telegram-бот на `aiogram 3`
 - [ ] Шаг 6: упаковка в Docker
 
 ## Стек (план)
 - Python 3.12+
 - FastAPI + Pydantic
-- ChromaDB (векторная база знаний)
-- LLM API (OpenAI-совместимый API: Ollama / OpenRouter / DeepSeek)
+- SQLite + косинусное сходство (векторный индекс; интерфейс легко заменить на ChromaDB / Qdrant / pgvector)
+- LLM и Embeddings API (OpenAI-совместимый API: Ollama `qwen2.5:3b` + `qwen3-embedding:0.6b`)
 - aiogram 3 (Telegram-бот)
 - pytest (автотесты)
 - Docker / docker-compose

@@ -9,6 +9,7 @@ __pycache__/
 
 # Локальные данные векторной БД
 chroma_db/
+index/
 
 # Кэш тестов
 .pytest_cache/

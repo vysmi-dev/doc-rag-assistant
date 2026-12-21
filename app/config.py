@@ -18,6 +18,8 @@ class Settings:
     llm_api_key: str
     llm_model: str
     llm_timeout_seconds: float
+    embedding_model: str
+    min_similarity_score: float
 
     @property
     def is_llm_configured(self) -> bool:
@@ -28,6 +30,11 @@ class Settings:
         """
         return bool(self.llm_base_url and self.llm_model)
 
+    @property
+    def is_embedding_configured(self) -> bool:
+        """Векторный поиск включён, если заданы LLM_BASE_URL и EMBEDDING_MODEL."""
+        return bool(self.llm_base_url and self.embedding_model)
+
 
 def get_settings() -> Settings:
     return Settings(
@@ -35,4 +42,6 @@ def get_settings() -> Settings:
         llm_api_key=os.getenv("LLM_API_KEY", "").strip(),
         llm_model=os.getenv("LLM_MODEL", "").strip(),
         llm_timeout_seconds=float(os.getenv("LLM_TIMEOUT_SECONDS", "45")),
+        embedding_model=os.getenv("EMBEDDING_MODEL", "").strip(),
+        min_similarity_score=float(os.getenv("MIN_SIMILARITY_SCORE", "0.40")),
     )
