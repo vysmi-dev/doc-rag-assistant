@@ -8,9 +8,13 @@
   - DeepSeek и любых российских OpenAI-совместимых шлюзов
 """
 
+from urllib.parse import urlparse
+
 import httpx
 
 from app.config import Settings
+
+LOCAL_HOSTS = {"localhost", "127.0.0.1", "::1"}
 
 SYSTEM_PROMPT = (
     "Ты технический ассистент поддержки. Отвечай на вопрос пользователя "
@@ -51,7 +55,12 @@ def generate_rag_answer(question: str, chunks: list[dict], settings: Settings) -
         ],
     }
 
-    with httpx.Client(timeout=settings.llm_timeout_seconds) as client:
+    # Для локальной Ollama отключаем системный прокси Windows (trust_env=False),
+    # чтобы запросы к localhost не перехватывались VPN/прокси и не падали с 503.
+    hostname = (urlparse(settings.llm_base_url).hostname or "").lower()
+    use_system_proxy = hostname not in LOCAL_HOSTS
+
+    with httpx.Client(timeout=settings.llm_timeout_seconds, trust_env=use_system_proxy) as client:
         response = client.post(url, headers=headers, json=payload)
         response.raise_for_status()
         data = response.json()
