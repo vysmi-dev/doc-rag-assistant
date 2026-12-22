@@ -9,19 +9,43 @@
 
 from pathlib import Path
 
+from pypdf import PdfReader
+
+SUPPORTED_EXTENSIONS = {".md", ".txt", ".pdf"}
+
+
+def extract_pdf_text(file_path: Path) -> str:
+    """Извлекает текст из всех страниц PDF-файла."""
+    reader = PdfReader(str(file_path))
+    if reader.is_encrypted:
+        raise ValueError(f"PDF '{file_path.name}' защищён паролем и не может быть прочитан.")
+    pages = [(page.extract_text() or "").strip() for page in reader.pages]
+    return "\n\n".join(page for page in pages if page).strip()
+
+
+def read_document_text(file_path: Path) -> str:
+    """Читает текст из .md, .txt или .pdf файла."""
+    suffix = file_path.suffix.lower()
+    if suffix == ".pdf":
+        return extract_pdf_text(file_path)
+    return file_path.read_text(encoding="utf-8").strip()
+
 
 def load_documents(data_dir: Path) -> list[dict]:
-    """Читает все .md и .txt файлы из папки data_dir."""
+    """Читает все поддерживаемые файлы (.md, .txt, .pdf) из папки data_dir."""
     documents = []
+    if not data_dir.exists():
+        return documents
     for file_path in sorted(data_dir.iterdir()):
-        if file_path.suffix.lower() in {".md", ".txt"} and file_path.is_file():
-            text = file_path.read_text(encoding="utf-8").strip()
-            documents.append(
-                {
-                    "source": file_path.name,
-                    "text": text,
-                }
-            )
+        if file_path.suffix.lower() in SUPPORTED_EXTENSIONS and file_path.is_file():
+            text = read_document_text(file_path)
+            if text:
+                documents.append(
+                    {
+                        "source": file_path.name,
+                        "text": text,
+                    }
+                )
     return documents
 
 

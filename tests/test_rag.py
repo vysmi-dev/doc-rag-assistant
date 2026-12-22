@@ -11,6 +11,7 @@ from unittest.mock import MagicMock, patch
 
 from fastapi.testclient import TestClient
 
+from app.bot import format_rag_reply
 from app.chunker import split_into_chunks
 from app.main import app
 from app.retriever import search_chunks
@@ -164,7 +165,54 @@ def test_upload_rejects_unsupported_extension():
         files={"file": ("script.exe", b"binary", "application/octet-stream")},
     )
     assert response.status_code == 400
-    assert ".md и .txt" in response.json()["detail"]
+    assert ".md, .txt и .pdf" in response.json()["detail"]
+
+
+def test_upload_rejects_fake_pdf_header(tmp_path: Path):
+    with patch("app.main.DATA_DIR", tmp_path):
+        response = client.post(
+            "/upload",
+            files={"file": ("fake.pdf", b"not a real pdf", "application/pdf")},
+        )
+    assert response.status_code == 400
+    assert "PDF" in response.json()["detail"]
+
+
+def test_upload_valid_pdf_with_mocked_reader(tmp_path: Path):
+    env_keyword = {"LLM_BASE_URL": "", "LLM_API_KEY": "", "LLM_MODEL": "", "EMBEDDING_MODEL": ""}
+    with (
+        patch.dict("os.environ", env_keyword, clear=False),
+        patch("app.main.DATA_DIR", tmp_path),
+        patch("app.main.extract_pdf_text", return_value="Инструкция из PDF-документа."),
+        patch("app.chunker.extract_pdf_text", return_value="Инструкция из PDF-документа."),
+    ):
+        response = client.post(
+            "/upload",
+            files={"file": ("manual.pdf", b"%PDF-1.4\n%fake-body", "application/pdf")},
+        )
+    assert response.status_code == 200
+    assert response.json()["filename"] == "manual.pdf"
+    assert (tmp_path / "manual.pdf").exists()
+
+
+def test_format_rag_reply_includes_sources_and_truncates():
+    reply = format_rag_reply(
+        {
+            "answer": "Проверьте DNS.",
+            "search_mode": "vector",
+            "sources": [
+                {"source": "network_checklist.md", "score": 0.511},
+                {"source": "network_checklist.md", "score": 0.511},
+            ],
+        }
+    )
+    assert "Проверьте DNS." in reply
+    assert "Источники (vector):" in reply
+    assert reply.count("network_checklist.md (score: 0.511)") == 1
+
+    long_reply = format_rag_reply({"answer": "А" * 5000, "sources": []})
+    assert len(long_reply) == 4000
+    assert long_reply.endswith("...")
 
 
 def test_upload_saves_markdown_and_blocks_path_traversal(tmp_path: Path):

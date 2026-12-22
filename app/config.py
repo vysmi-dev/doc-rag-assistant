@@ -20,6 +20,8 @@ class Settings:
     llm_timeout_seconds: float
     embedding_model: str
     min_similarity_score: float
+    telegram_bot_token: str
+    bot_api_url: str
 
     @property
     def is_llm_configured(self) -> bool:
@@ -44,4 +46,6 @@ def get_settings() -> Settings:
         llm_timeout_seconds=float(os.getenv("LLM_TIMEOUT_SECONDS", "45")),
         embedding_model=os.getenv("EMBEDDING_MODEL", "").strip(),
         min_similarity_score=float(os.getenv("MIN_SIMILARITY_SCORE", "0.40")),
+        telegram_bot_token=os.getenv("TELEGRAM_BOT_TOKEN", "").strip(),
+        bot_api_url=os.getenv("BOT_API_URL", "http://127.0.0.1:8000").strip().rstrip("/"),
     )

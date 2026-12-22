@@ -5,3 +5,5 @@ uvicorn
 pydantic
 httpx
 python-multipart
+pypdf
+aiogram

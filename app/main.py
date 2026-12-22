@@ -15,7 +15,7 @@ import httpx
 from fastapi import FastAPI, File, HTTPException, Query, UploadFile
 from pydantic import BaseModel, Field
 
-from app.chunker import build_chunks
+from app.chunker import SUPPORTED_EXTENSIONS, build_chunks, extract_pdf_text
 from app.config import Settings, get_settings
 from app.embeddings import get_embeddings
 from app.llm import generate_rag_answer
@@ -25,8 +25,7 @@ from app.vector_store import SQLiteVectorStore
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 DATA_DIR = PROJECT_ROOT / "data"
 INDEX_PATH = PROJECT_ROOT / "index" / "vectors.db"
-ALLOWED_EXTENSIONS = {".md", ".txt"}
-MAX_UPLOAD_BYTES = 2 * 1024 * 1024  # 2 МБ
+MAX_UPLOAD_BYTES = 5 * 1024 * 1024  # 5 МБ (с запасом под небольшие PDF)
 
 app = FastAPI(
     title="doc-rag-assistant",
@@ -96,12 +95,13 @@ def list_chunks() -> dict:
 @app.post("/upload")
 async def upload_document(file: UploadFile = File(...)) -> dict:
     """
-    Загружает новый .md или .txt документ в data/ и сразу переиндексирует базу.
+    Загружает новый .md, .txt или .pdf документ в data/ и сразу переиндексирует базу.
 
     Безопасность:
-    - разрешены только .md и .txt;
+    - разрешены только .md, .txt и .pdf;
     - Path(filename).name убирает пути вроде '../../', защищая от path traversal;
-    - ограничен размер файла (до 2 МБ).
+    - ограничен размер файла (до 5 МБ);
+    - проверяется содержимое (UTF-8 для текста, заголовок %PDF- и читаемый текст для PDF).
     """
     raw_name = file.filename or ""
     safe_name = Path(raw_name).name.strip()
@@ -109,27 +109,42 @@ async def upload_document(file: UploadFile = File(...)) -> dict:
         raise HTTPException(status_code=400, detail="Пустое имя файла.")
 
     ext = Path(safe_name).suffix.lower()
-    if ext not in ALLOWED_EXTENSIONS:
+    if ext not in SUPPORTED_EXTENSIONS:
         raise HTTPException(
             status_code=400,
-            detail=f"Неподдерживаемый формат '{ext}'. Разрешены только .md и .txt.",
+            detail=f"Неподдерживаемый формат '{ext}'. Разрешены только .md, .txt и .pdf.",
         )
 
     content = await file.read(MAX_UPLOAD_BYTES + 1)
     if len(content) > MAX_UPLOAD_BYTES:
-        raise HTTPException(status_code=413, detail="Файл слишком большой (максимум 2 МБ).")
-
-    try:
-        text = content.decode("utf-8").strip()
-    except UnicodeDecodeError as exc:
-        raise HTTPException(status_code=400, detail="Файл должен быть в кодировке UTF-8.") from exc
-
-    if not text:
-        raise HTTPException(status_code=400, detail="Файл пуст.")
+        raise HTTPException(status_code=413, detail="Файл слишком большой (максимум 5 МБ).")
 
     DATA_DIR.mkdir(parents=True, exist_ok=True)
     target_path = DATA_DIR / safe_name
-    target_path.write_text(text, encoding="utf-8")
+
+    if ext == ".pdf":
+        if not content.startswith(b"%PDF-"):
+            raise HTTPException(status_code=400, detail="Файл не похож на корректный PDF.")
+        target_path.write_bytes(content)
+        try:
+            extracted = extract_pdf_text(target_path)
+        except Exception as exc:
+            target_path.unlink(missing_ok=True)
+            raise HTTPException(status_code=400, detail=f"Не удалось прочитать PDF: {exc}") from exc
+        if not extracted:
+            target_path.unlink(missing_ok=True)
+            raise HTTPException(
+                status_code=400,
+                detail="В PDF не найден текст (возможно, это скан без текстового слоя).",
+            )
+    else:
+        try:
+            text = content.decode("utf-8").strip()
+        except UnicodeDecodeError as exc:
+            raise HTTPException(status_code=400, detail="Файл должен быть в кодировке UTF-8.") from exc
+        if not text:
+            raise HTTPException(status_code=400, detail="Файл пуст.")
+        target_path.write_text(text, encoding="utf-8")
 
     settings = get_settings()
     try:
