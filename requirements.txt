@@ -1,6 +1,7 @@
-# База для шага 1–3 (будем дополнять по мере разработки)
+# Базовые зависимости сервиса
 python-dotenv
 fastapi
 uvicorn
 pydantic
 httpx
+python-multipart

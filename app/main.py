@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Literal
 
 import httpx
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import FastAPI, File, HTTPException, Query, UploadFile
 from pydantic import BaseModel, Field
 
 from app.chunker import build_chunks
@@ -25,6 +25,8 @@ from app.vector_store import SQLiteVectorStore
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 DATA_DIR = PROJECT_ROOT / "data"
 INDEX_PATH = PROJECT_ROOT / "index" / "vectors.db"
+ALLOWED_EXTENSIONS = {".md", ".txt"}
+MAX_UPLOAD_BYTES = 2 * 1024 * 1024  # 2 МБ
 
 app = FastAPI(
     title="doc-rag-assistant",
@@ -89,6 +91,65 @@ def health_check() -> dict:
 def list_chunks() -> dict:
     """Возвращает список всех загруженных чанков."""
     return {"count": len(CHUNKS), "items": CHUNKS}
+
+
+@app.post("/upload")
+async def upload_document(file: UploadFile = File(...)) -> dict:
+    """
+    Загружает новый .md или .txt документ в data/ и сразу переиндексирует базу.
+
+    Безопасность:
+    - разрешены только .md и .txt;
+    - Path(filename).name убирает пути вроде '../../', защищая от path traversal;
+    - ограничен размер файла (до 2 МБ).
+    """
+    raw_name = file.filename or ""
+    safe_name = Path(raw_name).name.strip()
+    if not safe_name:
+        raise HTTPException(status_code=400, detail="Пустое имя файла.")
+
+    ext = Path(safe_name).suffix.lower()
+    if ext not in ALLOWED_EXTENSIONS:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Неподдерживаемый формат '{ext}'. Разрешены только .md и .txt.",
+        )
+
+    content = await file.read(MAX_UPLOAD_BYTES + 1)
+    if len(content) > MAX_UPLOAD_BYTES:
+        raise HTTPException(status_code=413, detail="Файл слишком большой (максимум 2 МБ).")
+
+    try:
+        text = content.decode("utf-8").strip()
+    except UnicodeDecodeError as exc:
+        raise HTTPException(status_code=400, detail="Файл должен быть в кодировке UTF-8.") from exc
+
+    if not text:
+        raise HTTPException(status_code=400, detail="Файл пуст.")
+
+    DATA_DIR.mkdir(parents=True, exist_ok=True)
+    target_path = DATA_DIR / safe_name
+    target_path.write_text(text, encoding="utf-8")
+
+    settings = get_settings()
+    try:
+        count = _reindex_documents(settings)
+    except httpx.HTTPError as exc:
+        raise HTTPException(
+            status_code=502,
+            detail=f"Файл сохранён, но ошибка при переиндексации: {exc}",
+        ) from exc
+
+    return {
+        "status": "ok",
+        "filename": safe_name,
+        "chunks_loaded": count,
+        "vectors_indexed": (
+            VECTOR_STORE.count(model=settings.embedding_model)
+            if settings.is_embedding_configured
+            else 0
+        ),
+    }
 
 
 @app.post("/reindex")

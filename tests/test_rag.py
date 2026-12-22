@@ -156,3 +156,30 @@ def test_ask_vector_mode_uses_embeddings_and_returns_semantic_match(tmp_path: Pa
     assert data["found"] is True
     assert data["search_mode"] == "vector"
     assert data["sources"][0]["source"] == "network_checklist.md"
+
+
+def test_upload_rejects_unsupported_extension():
+    response = client.post(
+        "/upload",
+        files={"file": ("script.exe", b"binary", "application/octet-stream")},
+    )
+    assert response.status_code == 400
+    assert ".md и .txt" in response.json()["detail"]
+
+
+def test_upload_saves_markdown_and_blocks_path_traversal(tmp_path: Path):
+    env_keyword = {"LLM_BASE_URL": "", "LLM_API_KEY": "", "LLM_MODEL": "", "EMBEDDING_MODEL": ""}
+    with (
+        patch.dict("os.environ", env_keyword, clear=False),
+        patch("app.main.DATA_DIR", tmp_path),
+    ):
+        response = client.post(
+            "/upload",
+            files={"file": ("../../evil_note.md", "# Тест\n\nНовый документ для базы.".encode("utf-8"), "text/markdown")},
+        )
+
+    assert response.status_code == 200
+    data = response.json()
+    assert data["filename"] == "evil_note.md"
+    assert (tmp_path / "evil_note.md").exists()
+    assert not (tmp_path.parent.parent / "evil_note.md").exists()
